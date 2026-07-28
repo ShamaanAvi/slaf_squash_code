@@ -960,6 +960,83 @@ function addTournament($conn, $data)
     }
 }
 
+function getTournamentSiblingCategoryIds($conn, $displayName)
+{
+    $stmt = $conn->prepare(
+        "SELECT category_id FROM tournaments WHERE COALESCE(name, tournament_name) = ? AND COALESCE(is_archived, 0) = 0"
+    );
+    $stmt->bind_param('s', $displayName);
+    $stmt->execute();
+    return array_map('intval', array_column(fetchAll($stmt->get_result()), 'category_id'));
+}
+
+function addCategoriesToTournament($conn, $baseTournamentId, $categoryIds)
+{
+    if (!is_array($categoryIds)) {
+        $categoryIds = [$categoryIds];
+    }
+    $categoryIds = array_values(array_unique(array_filter(array_map('intval', $categoryIds))));
+    if (!$categoryIds) {
+        throw new Exception('Please select at least one category to add.');
+    }
+
+    $base = getTournamentById($conn, (int)$baseTournamentId);
+    if (!$base) {
+        throw new Exception('Tournament not found.');
+    }
+    $name = $base['name'] ?: $base['tournament_name'];
+
+    $existingIds = getTournamentSiblingCategoryIds($conn, $name);
+    $newIds = array_values(array_diff($categoryIds, $existingIds));
+    if (!$newIds) {
+        throw new Exception('The selected categories are already part of this tournament.');
+    }
+
+    $placeholders = implode(',', array_fill(0, count($newIds), '?'));
+    $types = str_repeat('i', count($newIds));
+    $stmt = $conn->prepare("SELECT id FROM age_categories WHERE id IN ($placeholders)");
+    $stmt->bind_param($types, ...$newIds);
+    $stmt->execute();
+    if ($stmt->get_result()->num_rows !== count($newIds)) {
+        throw new Exception('One or more selected age categories are invalid.');
+    }
+
+    $hasEndOn = tableColumnExists($conn, 'tournaments', 'end_on');
+    $conn->begin_transaction();
+    try {
+        if ($hasEndOn) {
+            $stmt = $conn->prepare(
+                'INSERT INTO tournaments (name, tournament_name, tier, held_on, end_on, category_id)
+                 VALUES (?, ?, ?, ?, ?, ?)'
+            );
+        } else {
+            $stmt = $conn->prepare(
+                'INSERT INTO tournaments (name, tournament_name, tier, held_on, category_id)
+                 VALUES (?, ?, ?, ?, ?)'
+            );
+        }
+
+        $createdIds = [];
+        foreach ($newIds as $categoryId) {
+            if ($hasEndOn) {
+                $stmt->bind_param('sssssi', $name, $name, $base['tier'], $base['held_on'], $base['end_on'], $categoryId);
+            } else {
+                $stmt->bind_param('ssssi', $name, $name, $base['tier'], $base['held_on'], $categoryId);
+            }
+            $stmt->execute();
+            $createdIds[] = $conn->insert_id;
+        }
+
+        logAudit($conn, 'tournament_categories_added', 'tournaments', $createdIds[0] ?? null, $name . ' (+' . count($createdIds) . ' categories)');
+        $conn->commit();
+        return $createdIds;
+    } catch (Exception $e) {
+        $conn->rollback();
+        error_log('Adding tournament categories failed: ' . $e->getMessage());
+        throw new Exception('Could not add categories to this tournament.');
+    }
+}
+
 function getAssignedTournamentsWithoutResult($conn, $playerId)
 {
     $stmt = $conn->prepare(
@@ -1044,13 +1121,29 @@ function getTournamentById($conn, $id)
 
 function getTournamentList($conn, $includeArchived = false)
 {
-    $sql = 'SELECT t.*, COALESCE(t.name, t.tournament_name) AS display_name, c.name AS category_name
+    $sql = 'SELECT t.*, COALESCE(t.name, t.tournament_name) AS display_name, c.name AS category_name, c.gender AS category_gender
             FROM tournaments t LEFT JOIN age_categories c ON c.id = t.category_id';
     if (!$includeArchived) {
         $sql .= ' WHERE COALESCE(t.is_archived, 0) = 0';
     }
     $sql .= ' ORDER BY t.held_on DESC, t.id DESC';
     return fetchAll($conn->query($sql));
+}
+
+function groupTournamentsByName(array $tournaments)
+{
+    $groups = [];
+    foreach ($tournaments as $tournament) {
+        $name = $tournament['display_name'];
+        if (!isset($groups[$name])) {
+            $groups[$name] = [
+                'display_name' => $name,
+                'rows' => [],
+            ];
+        }
+        $groups[$name]['rows'][] = $tournament;
+    }
+    return array_values($groups);
 }
 
 function getTournamentDetails($conn, $id)

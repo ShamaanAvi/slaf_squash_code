@@ -183,7 +183,8 @@ $playerRows = $playerSearch !== '' ? getPlayerList($conn, $playerSearch) : [];
                         <div class="row">
                             <div class="col-md-6 mb-3">
                                 <label class="form-label fw-bold text-secondary">Date of Birth</label>
-                                <input type="date" class="form-control" name="dob" required>
+                                <input type="text" class="form-control" name="dob" inputmode="numeric" autocomplete="bday" placeholder="DD/MM/YYYY" maxlength="10" required>
+                                <div class="form-text text-danger d-none" id="dobError">Enter a valid date as DD/MM/YYYY.</div>
                             </div>
 
                             <div class="col-md-6 mb-3">
@@ -241,19 +242,50 @@ $playerRows = $playerSearch !== '' ? getPlayerList($conn, $playerSearch) : [];
     const passportExpiryGroup = document.getElementById('passportExpiryGroup');
     const passportExpiryDate = document.getElementById('passportExpiryDate');
     const assignedCategory = document.getElementById('assignedCategory');
+    const dobError = document.getElementById('dobError');
+    const playerForm = document.querySelector('form[method="post"]');
     const rankingYear = <?php echo (int)date('Y'); ?>;
 
+    function maskDobInput() {
+        const digits = dobInput.value.replace(/\D/g, '').slice(0, 8);
+        if (digits.length > 4) {
+            dobInput.value = digits.slice(0, 2) + '/' + digits.slice(2, 4) + '/' + digits.slice(4);
+        } else if (digits.length > 2) {
+            dobInput.value = digits.slice(0, 2) + '/' + digits.slice(2);
+        } else {
+            dobInput.value = digits;
+        }
+    }
+
+    function parseDob(value) {
+        const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec((value || '').trim());
+        if (!match) {
+            return null;
+        }
+        const day = Number(match[1]);
+        const month = Number(match[2]);
+        const year = Number(match[3]);
+        const date = new Date(year, month - 1, day);
+        if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) {
+            return null;
+        }
+        if (date > new Date()) {
+            return null;
+        }
+        return { day, month, year };
+    }
+
+    function dobToIso(parsed) {
+        return parsed.year + '-' + String(parsed.month).padStart(2, '0') + '-' + String(parsed.day).padStart(2, '0');
+    }
+
     function categoryForAge(dob, gender) {
-        if (!dob || !gender) {
+        const parsed = parseDob(dob);
+        if (!parsed || !gender) {
             return '';
         }
 
-        const birthYear = Number(dob.slice(0, 4));
-        if (!birthYear) {
-            return '';
-        }
-
-        const age = rankingYear - birthYear;
+        const age = rankingYear - parsed.year;
         if (age < 0) {
             return '';
         }
@@ -306,11 +338,26 @@ $playerRows = $playerSearch !== '' ? getPlayerList($conn, $playerSearch) : [];
         }
     }
 
-    dobInput.addEventListener('change', updateAssignedCategory);
+    dobInput.addEventListener('input', function () {
+        maskDobInput();
+        dobError.classList.add('d-none');
+        updateAssignedCategory();
+    });
     genderInput.addEventListener('change', updateAssignedCategory);
     identityTypeInputs.forEach((input) => input.addEventListener('change', updateIdentityLabel));
     updateAssignedCategory();
     updateIdentityLabel();
+
+    playerForm.addEventListener('submit', function (event) {
+        const parsed = parseDob(dobInput.value);
+        if (!parsed) {
+            event.preventDefault();
+            dobError.classList.remove('d-none');
+            dobInput.focus();
+            return;
+        }
+        dobInput.value = dobToIso(parsed);
+    });
 
     <?php if ($playerSearch !== ''): ?>
     document.addEventListener('DOMContentLoaded', function() {

@@ -77,7 +77,12 @@ include "../public/header.php";
                         <div class="row">
                             <div class="col-md-4 mb-3">
                                 <label class="form-label fw-bold">Date of Birth</label>
-                                <input type="date" name="dob" class="form-control" value="<?php echo e($player['date_of_birth'] ?: $player['dob']); ?>" required>
+                                <?php
+                                    $dobValue = $player['date_of_birth'] ?: $player['dob'];
+                                    $dobDisplay = $dobValue ? date('d/m/Y', strtotime($dobValue)) : '';
+                                ?>
+                                <input type="text" name="dob" class="form-control" inputmode="numeric" autocomplete="bday" placeholder="DD/MM/YYYY" maxlength="10" value="<?php echo e($dobDisplay); ?>" required>
+                                <div class="form-text text-danger d-none" id="dobError">Enter a valid date as DD/MM/YYYY.</div>
                             </div>
                             <div class="col-md-4 mb-3">
                                 <label class="form-label fw-bold">Gender</label>
@@ -127,15 +132,45 @@ include "../public/header.php";
 const dobInput = document.querySelector('input[name="dob"]');
 const genderInput = document.querySelector('select[name="gender"]');
 const assignedCategory = document.getElementById('assignedCategory');
+const dobError = document.getElementById('dobError');
+const playerForm = document.querySelector('form[method="post"]');
 const identityTypeInputs = document.querySelectorAll('input[name="identity_type"]');
 const identityNumberLabel = document.getElementById('identityNumberLabel');
 const passportExpiryGroup = document.getElementById('passportExpiryGroup');
 const passportExpiryDate = document.getElementById('passportExpiryDate');
 const rankingYear = <?php echo (int)date('Y'); ?>;
 
+function maskDobInput() {
+    const digits = dobInput.value.replace(/\D/g, '').slice(0, 8);
+    if (digits.length > 4) {
+        dobInput.value = digits.slice(0, 2) + '/' + digits.slice(2, 4) + '/' + digits.slice(4);
+    } else if (digits.length > 2) {
+        dobInput.value = digits.slice(0, 2) + '/' + digits.slice(2);
+    } else {
+        dobInput.value = digits;
+    }
+}
+
+function parseDob(value) {
+    const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec((value || '').trim());
+    if (!match) return null;
+    const day = Number(match[1]);
+    const month = Number(match[2]);
+    const year = Number(match[3]);
+    const date = new Date(year, month - 1, day);
+    if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return null;
+    if (date > new Date()) return null;
+    return { day, month, year };
+}
+
+function dobToIso(parsed) {
+    return parsed.year + '-' + String(parsed.month).padStart(2, '0') + '-' + String(parsed.day).padStart(2, '0');
+}
+
 function categoryForAge(dob, gender) {
-    if (!dob || !gender) return '';
-    const age = rankingYear - Number(dob.slice(0, 4));
+    const parsed = parseDob(dob);
+    if (!parsed || !gender) return '';
+    const age = rankingYear - parsed.year;
     if (age < 0) return '';
     if (age <= 8) return gender === 'Male' ? 'Boys U9' : 'Girls U9';
     if (age <= 10) return gender === 'Male' ? 'Boys U11' : 'Girls U11';
@@ -166,11 +201,26 @@ function updateIdentity() {
     if (!isPassport) passportExpiryDate.value = '';
 }
 
-dobInput.addEventListener('change', updateCategory);
+dobInput.addEventListener('input', function () {
+    maskDobInput();
+    dobError.classList.add('d-none');
+    updateCategory();
+});
 genderInput.addEventListener('change', updateCategory);
 identityTypeInputs.forEach((input) => input.addEventListener('change', updateIdentity));
 updateCategory();
 updateIdentity();
+
+playerForm.addEventListener('submit', function (event) {
+    const parsed = parseDob(dobInput.value);
+    if (!parsed) {
+        event.preventDefault();
+        dobError.classList.remove('d-none');
+        dobInput.focus();
+        return;
+    }
+    dobInput.value = dobToIso(parsed);
+});
 </script>
 
 <?php include "../public/footer.php"; ?>

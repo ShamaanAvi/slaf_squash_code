@@ -24,6 +24,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && isset($_POST['assign'])) {
 
 include "../public/header.php";
 $tournaments = getTournamentList($conn);
+$tournamentGroups = groupTournamentsByName($tournaments);
 $selectedTournament = $selectedTournamentId ? getTournamentDetails($conn, $selectedTournamentId) : null;
 $players = $selectedTournamentId ? getEligiblePlayersForTournament($conn, $selectedTournamentId) : [];
 ?>
@@ -46,16 +47,13 @@ $players = $selectedTournamentId ? getEligiblePlayersForTournament($conn, $selec
                         </div>
                     <?php endif; ?>
 
-                    <form method="get" class="mb-4">
+                    <form method="get" class="mb-4" id="tournamentFilterForm">
                         <label class="form-label fw-bold text-secondary">Tournament</label>
-                        <select name="tournament" class="form-select shadow-sm" onchange="this.form.submit()" required>
-                            <option value="">-- Choose Tournament --</option>
-                            <?php foreach ($tournaments as $row): ?>
-                                <option value="<?php echo (int)$row['id']; ?>" <?php echo $selectedTournamentId === (int)$row['id'] ? 'selected' : ''; ?>>
-                                    <?php echo e($row['display_name']); ?> - <?php echo e($row['category_name'] ?? ''); ?>
-                                </option>
-                            <?php endforeach; ?>
-                        </select>
+                        <input type="hidden" name="tournament" id="tournamentInput" value="<?php echo (int)$selectedTournamentId; ?>">
+                        <button type="button" class="btn btn-outline-secondary w-100 text-start d-flex justify-content-between align-items-center shadow-sm" onclick="TournamentPicker.open()">
+                            <span id="tournamentTriggerLabel"><?php echo $selectedTournament ? e($selectedTournament['display_name'] . ' — ' . $selectedTournament['category_name']) : '-- Choose Tournament --'; ?></span>
+                            <i class="bi bi-chevron-down"></i>
+                        </button>
                     </form>
 
                     <?php if ($selectedTournament): ?>
@@ -227,5 +225,14 @@ if (playerPicker && playerResults) {
     updatePassportStatus();
 }
 </script>
+
+<?php
+$tpGroups = $tournamentGroups;
+$tpMode = 'select';
+$tpInputId = 'tournamentInput';
+$tpLabelId = 'tournamentTriggerLabel';
+$tpAutoSubmitFormId = 'tournamentFilterForm';
+include "../public/tournament_picker.php";
+?>
 
 <?php include "../public/footer.php"; ?>

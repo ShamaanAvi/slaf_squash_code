@@ -8,6 +8,8 @@ adminOnly();
 $msg = "";
 $selectedTournament = isset($_POST['tournament']) ? (int)$_POST['tournament'] : (int)($_GET['tournament'] ?? 0);
 $tournaments = getTournamentList($conn);
+$tournamentGroups = groupTournamentsByName($tournaments);
+$selectedTournamentDetails = $selectedTournament ? getTournamentDetails($conn, $selectedTournament) : null;
 $assignedPlayers = $selectedTournament ? getAssignedPlayersWithoutResult($conn, $selectedTournament) : [];
 
 if ($_SERVER["REQUEST_METHOD"] === "POST" && isset($_POST['save'])) {
@@ -40,16 +42,13 @@ include "../public/header.php";
                         <div class="alert alert-danger alert-dismissible fade show"><?php echo e($msg); ?><button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>
                     <?php endif; ?>
 
-                    <form method="get" class="mb-4">
+                    <form method="get" class="mb-4" id="tournamentFilterForm">
                         <label class="form-label fw-bold text-secondary">Tournament</label>
-                        <select name="tournament" class="form-select" onchange="this.form.submit()" required>
-                            <option value="">Select Tournament</option>
-                            <?php foreach ($tournaments as $tournament): ?>
-                                <option value="<?php echo (int)$tournament['id']; ?>" <?php echo $selectedTournament === (int)$tournament['id'] ? 'selected' : ''; ?>>
-                                    <?php echo e($tournament['display_name']); ?> - <?php echo e($tournament['category_name'] ?? ''); ?>
-                                </option>
-                            <?php endforeach; ?>
-                        </select>
+                        <input type="hidden" name="tournament" id="tournamentInput" value="<?php echo (int)$selectedTournament; ?>">
+                        <button type="button" class="btn btn-outline-secondary w-100 text-start d-flex justify-content-between align-items-center" onclick="TournamentPicker.open()">
+                            <span id="tournamentTriggerLabel"><?php echo $selectedTournamentDetails ? e($selectedTournamentDetails['display_name'] . ' — ' . $selectedTournamentDetails['category_name']) : 'Select Tournament'; ?></span>
+                            <i class="bi bi-chevron-down"></i>
+                        </button>
                     </form>
 
                     <form method="post">
@@ -86,5 +85,14 @@ include "../public/header.php";
         </div>
     </div>
 </div>
+
+<?php
+$tpGroups = $tournamentGroups;
+$tpMode = 'select';
+$tpInputId = 'tournamentInput';
+$tpLabelId = 'tournamentTriggerLabel';
+$tpAutoSubmitFormId = 'tournamentFilterForm';
+include "../public/tournament_picker.php";
+?>
 
 <?php include "../public/footer.php"; ?>
